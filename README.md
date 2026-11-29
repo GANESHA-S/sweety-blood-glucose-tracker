@@ -22,15 +22,15 @@ Sweety is a small full-stack web app where a person with diabetes can record up 
 
 ## Screenshots
 
-> Add your screenshots (or a link to the screen recording) here before submitting.
+> 
 
 | Screen | Image |
 | --- | --- |
-| Login | `docs/screenshots/login.png` |
-| Dashboard | `docs/screenshots/dashboard.png` |
-| Add reading (with a validation error) | `docs/screenshots/add-reading.png` |
-| Reading history (edit / delete) | `docs/screenshots/history.png` |
-| Reports | `docs/screenshots/reports.png` |
+| Login | `screenshots/login.png` |
+| Dashboard | `screenshots/dashboard.png` |
+| Add reading (with a validation error) | `screenshots/add-reading.png` |
+| Reading history (edit / delete) | `screenshots/history.png` |
+| Reports | `screenshots/reports.png` |
 
 Screen recording: _add link here_
 
