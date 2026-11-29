@@ -31,7 +31,7 @@ Sweety is a small full-stack web app where a person with diabetes can record up 
 | Reading history (edit / delete) | `screenshots/history.png` |
 | Reports | `screenshots/reports.png` |
 
-Screen recording: _add link here_
+Screen recording: https://drive.google.com/file/d/1Droin77kSyr0tdqnvFV7qxScB8lB8PMw/view?usp=sharing
 
 ## Project structure
 
