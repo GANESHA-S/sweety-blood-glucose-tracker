@@ -1,8 +1,7 @@
 
 const pool = require("../config/db");
 
-// Validate date format
-
+// Validate date format and ensure it is not in the future
 const isValidDate = (date) => {
     if (
         typeof date !== "string" ||
@@ -34,10 +33,8 @@ const isValidDate = (date) => {
 };
 
 
-
 // Calculate report statistics
 const calculateStats = async (userId, startDate, endDate) => {
-
     const result = await pool.query(
         `SELECT
             MAX(glucose_value) AS highest,
@@ -62,6 +59,35 @@ const calculateStats = async (userId, startDate, endDate) => {
 };
 
 
+// Fetch daily glucose trends
+const getDailyTrends = async (userId, startDate, endDate) => {
+    const result = await pool.query(
+        `SELECT
+            TO_CHAR(reading_date, 'YYYY-MM-DD') AS date,
+            ROUND(AVG(glucose_value), 1) AS average,
+            MAX(glucose_value) AS highest,
+            MIN(glucose_value) AS lowest,
+            COUNT(*) AS total_readings
+         FROM readings
+         WHERE user_id = $1
+         AND reading_date >= $2
+         AND reading_date <= $3
+         GROUP BY reading_date
+         ORDER BY reading_date ASC`,
+        [userId, startDate, endDate]
+    );
+
+    return result.rows.map((row) => ({
+        date: row.date,
+        average: Number(row.average),
+        highest: Number(row.highest),
+        lowest: Number(row.lowest),
+        total_readings: Number(row.total_readings)
+    }));
+};
+
+
+// DAILY REPORT
 const getDailyReport = async (req, res) => {
     try {
         const userId = req.user.userId;
@@ -75,9 +101,9 @@ const getDailyReport = async (req, res) => {
 
         const stats = await calculateStats(userId, date, date);
 
-        // Fetch individual readings
         const result = await pool.query(
-            `SELECT id,
+            `SELECT
+                id,
                 TO_CHAR(reading_date, 'YYYY-MM-DD') AS reading_date,
                 time_slot,
                 glucose_value
@@ -111,6 +137,7 @@ const getDailyReport = async (req, res) => {
 };
 
 
+// MONTH-TO-DATE REPORT
 const getMonthToDateReport = async (req, res) => {
     try {
         const userId = req.user.userId;
@@ -122,10 +149,15 @@ const getMonthToDateReport = async (req, res) => {
             });
         }
 
-        // First day of selected month
         const startDate = `${date.slice(0, 7)}-01`;
 
         const stats = await calculateStats(
+            userId,
+            startDate,
+            date
+        );
+
+        const dailyTrends = await getDailyTrends(
             userId,
             startDate,
             date
@@ -135,7 +167,8 @@ const getMonthToDateReport = async (req, res) => {
             report_type: "month_to_date",
             start_date: startDate,
             end_date: date,
-            ...stats
+            ...stats,
+            daily_trends: dailyTrends
         });
 
     } catch (error) {
@@ -148,6 +181,7 @@ const getMonthToDateReport = async (req, res) => {
 };
 
 
+// PREVIOUS MONTH REPORT
 const getMonthlyReport = async (req, res) => {
     try {
         const userId = req.user.userId;
@@ -161,14 +195,12 @@ const getMonthlyReport = async (req, res) => {
 
         const selectedDate = new Date(`${date}T00:00:00`);
 
-        // First day of previous month
         const previousMonthStart = new Date(
             selectedDate.getFullYear(),
             selectedDate.getMonth() - 1,
             1
         );
 
-        // Last day of previous month
         const previousMonthEnd = new Date(
             selectedDate.getFullYear(),
             selectedDate.getMonth(),
@@ -192,11 +224,18 @@ const getMonthlyReport = async (req, res) => {
             endDate
         );
 
+        const dailyTrends = await getDailyTrends(
+            userId,
+            startDate,
+            endDate
+        );
+
         return res.status(200).json({
             report_type: "monthly",
             start_date: startDate,
             end_date: endDate,
-            ...stats
+            ...stats,
+            daily_trends: dailyTrends
         });
 
     } catch (error) {
