@@ -5,22 +5,8 @@ import {
     updateReading,
     deleteReading
 } from "../services/readingService";
-
-const slotLabels = {
-    morning: "Morning",
-    after_breakfast: "After Breakfast",
-    after_lunch: "After Lunch",
-    after_dinner: "After Dinner"
-};
-
-function getToday() {
-    const date = new Date();
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
-}
+import { TIME_SLOTS, slotLabels } from "../constants/slots";
+import { getToday } from "../utils/date";
 
 function formatDate(date) {
     return new Date(`${String(date).split("T")[0]}T00:00:00`)
@@ -45,24 +31,26 @@ function ReadingHistory() {
 
     const [saving, setSaving] = useState(false);
 
-    const fetchReadings = async () => {
-        try {
-            setError("");
-            const data = await getReadings();
-            setReadings(data.readings || []);
-        } catch (err) {
-            setError(
-                err.response?.data?.message ||
-                "Failed to load reading history."
-            );
-        } finally {
-            setLoading(false);
-        }
-    };
+    // Bumping this number makes the effect below load the readings again
+    const [refreshKey, setRefreshKey] = useState(0);
 
     useEffect(() => {
-        fetchReadings();
-    }, []);
+        const loadReadings = async () => {
+            try {
+                const data = await getReadings();
+                setReadings(data.readings || []);
+            } catch (err) {
+                setError(
+                    err.response?.data?.message ||
+                    "Failed to load reading history."
+                );
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        loadReadings();
+    }, [refreshKey]);
 
     const handleEdit = (reading) => {
         setEditingId(reading.id);
@@ -86,24 +74,21 @@ function ReadingHistory() {
     const handleUpdate = async (e) => {
         e.preventDefault();
 
-        const value = Number(editForm.glucose_value);
-
-        if (!Number.isInteger(value) || value < 40 || value > 600) {
-            setError("Enter a whole number between 40 and 600.");
-            return;
-        }
-
         setSaving(true);
         setError("");
 
         try {
+            // Keep an empty box empty so the server can ask for a value
             await updateReading(editingId, {
                 ...editForm,
-                glucose_value: value
+                glucose_value:
+                    editForm.glucose_value === ""
+                        ? ""
+                        : Number(editForm.glucose_value)
             });
 
             setEditingId(null);
-            await fetchReadings();
+            setRefreshKey((key) => key + 1);
         } catch (err) {
             setError(
                 err.response?.data?.message ||
@@ -174,6 +159,7 @@ function ReadingHistory() {
                                 <form
                                     className="history-edit-form"
                                     onSubmit={handleUpdate}
+                                    noValidate
                                 >
                                     <h3>Edit Reading</h3>
 
@@ -203,16 +189,11 @@ function ReadingHistory() {
                                             onChange={handleEditChange}
                                             required
                                         >
-                                            <option value="morning">Morning</option>
-                                            <option value="after_breakfast">
-                                                After Breakfast
-                                            </option>
-                                            <option value="after_lunch">
-                                                After Lunch
-                                            </option>
-                                            <option value="after_dinner">
-                                                After Dinner
-                                            </option>
+                                            {TIME_SLOTS.map((slot) => (
+                                                <option key={slot.value} value={slot.value}>
+                                                    {slot.label}
+                                                </option>
+                                            ))}
                                         </select>
                                     </div>
 

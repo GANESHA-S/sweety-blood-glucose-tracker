@@ -2,13 +2,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getReadings } from "../services/readingService";
-
-const slotLabels = {
-    morning: "Morning",
-    after_breakfast: "After Breakfast",
-    after_lunch: "After Lunch",
-    after_dinner: "After Dinner"
-};
+import { slotLabels } from "../constants/slots";
 
 function Dashboard() {
     const [readings, setReadings] = useState([]);
@@ -16,24 +10,22 @@ function Dashboard() {
     const [error, setError] = useState("");
 
     useEffect(() => {
-        fetchReadings();
+        const loadReadings = async () => {
+            try {
+                const data = await getReadings();
+                setReadings(data.readings || []);
+            } catch (err) {
+                setError(
+                    err.response?.data?.message ||
+                    "Failed to load dashboard data."
+                );
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        loadReadings();
     }, []);
-
-    const fetchReadings = async () => {
-        try {
-            setError("");
-
-            const data = await getReadings();
-            setReadings(data.readings || []);
-        } catch (err) {
-            setError(
-                err.response?.data?.message ||
-                "Failed to load dashboard data."
-            );
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const latestReading = readings.length > 0
         ? readings[0]

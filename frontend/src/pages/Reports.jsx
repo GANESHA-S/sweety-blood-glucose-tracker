@@ -20,23 +20,12 @@ import {
     getMonthToDateReport,
     getMonthlyReport
 } from "../services/reportService";
+import { slotLabels, slotShortLabels } from "../constants/slots";
+import { getToday } from "../utils/date";
 
-const getToday = () => {
-    const today = new Date();
-
-    return [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, "0"),
-        String(today.getDate()).padStart(2, "0")
-    ].join("-");
-};
-
-const slotLabels = {
-    morning: "Morning",
-    after_breakfast: "After Breakfast",
-    after_lunch: "After Lunch",
-    after_dinner: "After Dinner"
-};
+// The report must show the average to 1 decimal place (125 -> "125.0")
+const formatAverage = (value) =>
+    value === null || value === undefined ? "N/A" : Number(value).toFixed(1);
 
 function Reports() {
     const [selectedDate, setSelectedDate] = useState(getToday());
@@ -101,7 +90,7 @@ function Reports() {
 
     // Daily chart data
     const dailyChartData = (report?.readings || []).map((reading) => ({
-        time_slot: slotLabels[reading.time_slot] || reading.time_slot,
+        time_slot: slotShortLabels[reading.time_slot] || reading.time_slot,
         glucose_value: Number(reading.glucose_value)
     }));
 
@@ -289,7 +278,7 @@ function Reports() {
                                 </div>
 
                                 <div className="summary-value">
-                                    {report.average ?? "N/A"}
+                                    {formatAverage(report.average)}
                                 </div>
 
                                 <span className="summary-unit">
