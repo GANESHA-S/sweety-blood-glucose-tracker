@@ -37,6 +37,50 @@ describe("POST /api/auth/register", () => {
         expect(res.status).toBe(400);
     });
 
+    test("rejects a request with no body at all", async () => {
+        const res = await request(app).post("/api/auth/register");
+
+        expect(res.status).toBe(400);
+    });
+
+    test.each([
+        ["not an email", "notanemail"],
+        ["missing the domain", "asha@"],
+        ["containing spaces", "as ha@example.com"],
+    ])("rejects an email that is %s", async (_label, email) => {
+        const res = await request(app)
+            .post("/api/auth/register")
+            .send({ ...valid, email });
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe("Please enter a valid email address.");
+    });
+
+    test("rejects a password shorter than 8 characters", async () => {
+        const res = await request(app)
+            .post("/api/auth/register")
+            .send({ ...valid, password: "short" });
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe("Password must be at least 8 characters long.");
+    });
+
+    test("rejects a password longer than bcrypt can use (72 bytes)", async () => {
+        const res = await request(app)
+            .post("/api/auth/register")
+            .send({ ...valid, password: "a".repeat(73) });
+
+        expect(res.status).toBe(400);
+    });
+
+    test("answers 400, not 500, when fields are not text", async () => {
+        const res = await request(app)
+            .post("/api/auth/register")
+            .send({ name: "Asha", email: 123, password: ["x"] });
+
+        expect(res.status).toBe(400);
+    });
+
     test("rejects a duplicate email, ignoring letter case", async () => {
         await request(app).post("/api/auth/register").send(valid);
 
@@ -78,6 +122,16 @@ describe("POST /api/auth/login", () => {
         expect(unknownEmail.status).toBe(401);
         expect(wrongPassword.body.message).toBe(unknownEmail.body.message);
     });
+
+    test("answers 400, not 500, when fields are missing or not text", async () => {
+        const noBody = await request(app).post("/api/auth/login");
+        const numbers = await request(app)
+            .post("/api/auth/login")
+            .send({ email: 123, password: 456 });
+
+        expect(noBody.status).toBe(400);
+        expect(numbers.status).toBe(400);
+    });
 });
 
 describe("protected routes", () => {
@@ -92,7 +146,7 @@ describe("protected routes", () => {
             .get("/api/readings")
             .set(authHeader("not-a-real-token"));
 
-        // The API currently answers 403 here; 401 is also a correct choice.
-        expect([401, 403]).toContain(res.status);
+        // 401 is what tells the frontend to send the user back to login
+        expect(res.status).toBe(401);
     });
 });

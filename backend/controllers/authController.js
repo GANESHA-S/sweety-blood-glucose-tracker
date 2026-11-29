@@ -3,16 +3,58 @@ const pool = require("../config/db");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const MAX_NAME_LENGTH = 100;
+const MAX_EMAIL_LENGTH = 255;
+const MIN_PASSWORD_LENGTH = 8;
+// bcrypt only uses the first 72 bytes of a password
+const MAX_PASSWORD_BYTES = 72;
+
+const UNIQUE_VIOLATION = "23505";
+
+const isFilledText = (value) =>
+    typeof value === "string" && value.trim() !== "";
+
+// Returns an error message, or null when the registration data is fine.
+const validateRegistration = ({ name, email, password }) => {
+    if (!isFilledText(name) || !isFilledText(email) || !isFilledText(password)) {
+        return "Name, email and password are required.";
+    }
+
+    if (name.trim().length > MAX_NAME_LENGTH) {
+        return `Name must be ${MAX_NAME_LENGTH} characters or fewer.`;
+    }
+
+    const normalizedEmail = email.trim();
+
+    if (
+        normalizedEmail.length > MAX_EMAIL_LENGTH ||
+        !EMAIL_PATTERN.test(normalizedEmail)
+    ) {
+        return "Please enter a valid email address.";
+    }
+
+    if (password.length < MIN_PASSWORD_LENGTH) {
+        return `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`;
+    }
+
+    if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) {
+        return "Password is too long (maximum 72 characters).";
+    }
+
+    return null;
+};
+
 // REGISTER USER
 const register = async (req, res) => {
     try {
-        const { name, email, password } = req.body;
+        const { name, email, password } = req.body || {};
 
-        // Check required fields
-        if (!name || !email || !password) {
-            return res.status(400).json({
-                message: "Name, email and password are required."
-            });
+        const validationError = validateRegistration({ name, email, password });
+
+        if (validationError) {
+            return res.status(400).json({ message: validationError });
         }
 
         const normalizedEmail = email.trim().toLowerCase();
@@ -46,6 +88,13 @@ const register = async (req, res) => {
         });
 
     } catch (error) {
+        // Two sign-ups with the same email at the same moment
+        if (error.code === UNIQUE_VIOLATION) {
+            return res.status(409).json({
+                message: "Email already registered."
+            });
+        }
+
         console.error("Registration error:", error.message);
 
         return res.status(500).json({
@@ -58,9 +107,9 @@ const register = async (req, res) => {
 // LOGIN USER
 const login = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password } = req.body || {};
 
-        if (!email || !password) {
+        if (!isFilledText(email) || !isFilledText(password)) {
             return res.status(400).json({
                 message: "Email and password are required."
             });

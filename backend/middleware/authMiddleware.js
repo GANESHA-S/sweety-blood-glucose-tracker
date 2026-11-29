@@ -23,8 +23,10 @@ const authenticateToken = (req, res, next) => {
         next();
 
     } catch (error) {
-        return res.status(403).json({
-            message: "Invalid or expired token."
+        // 401 = "not (or no longer) logged in"; the frontend uses this
+        // to send the user back to the login page.
+        return res.status(401).json({
+            message: "Invalid or expired token. Please log in again."
         });
     }
 };

@@ -24,11 +24,27 @@ describe("POST /api/readings - validation", () => {
         expect(res.body.message).toBe("Please enter a glucose value.");
     });
 
+    test("treats an empty string as a missing value", async () => {
+        const { token } = await createUser();
+
+        const res = await addReading(token, {
+            reading_date: DAY,
+            time_slot: "morning",
+            glucose_value: "",
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe("Please enter a glucose value.");
+    });
+
     test.each([
         ["below the minimum", 39],
         ["above the maximum", 601],
         ["not a whole number", 100.5],
         ["not a number", "abc"],
+        ["written in hex", "0x28"],
+        ["written in scientific notation", "1e2"],
+        ["a boolean", true],
     ])("rejects a value that is %s", async (_label, value) => {
         const { token } = await createUser();
 
@@ -53,6 +69,37 @@ describe("POST /api/readings - validation", () => {
 
         expect(res.status).toBe(201);
         expect(res.body.reading.glucose_value).toBe(value);
+    });
+
+    test("accepts a whole number sent as text", async () => {
+        const { token } = await createUser();
+
+        const res = await addReading(token, {
+            reading_date: DAY,
+            time_slot: "morning",
+            glucose_value: "120",
+        });
+
+        expect(res.status).toBe(201);
+        expect(res.body.reading.glucose_value).toBe(120);
+    });
+
+    test.each([
+        ["missing", undefined],
+        ["empty", ""],
+        ["not a date", "yesterday"],
+        ["not a real day", "2025-02-30"],
+    ])("asks for a valid date when the date is %s", async (_label, date) => {
+        const { token } = await createUser();
+
+        const res = await addReading(token, {
+            reading_date: date,
+            time_slot: "morning",
+            glucose_value: 100,
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe("Please select a valid date.");
     });
 
     test("rejects a date in the future", async () => {
@@ -103,6 +150,29 @@ describe("POST /api/readings - one per slot, max four per day", () => {
 
         expect(res.status).toBe(409);
         expect(res.body.message).toBe("You already have an After lunch reading for this date.");
+    });
+
+    test("uses the right article in the duplicate message for the morning slot", async () => {
+        const { token } = await createUser();
+        const reading = { reading_date: DAY, time_slot: "morning", glucose_value: 100 };
+
+        await addReading(token, reading);
+        const res = await addReading(token, reading);
+
+        expect(res.status).toBe(409);
+        expect(res.body.message).toBe("You already have a Morning (fasting) reading for this date.");
+    });
+
+    test("never answers 500 when two identical requests arrive at once", async () => {
+        const { token } = await createUser();
+        const reading = { reading_date: DAY, time_slot: "after_dinner", glucose_value: 140 };
+
+        const results = await Promise.all([
+            addReading(token, reading),
+            addReading(token, reading),
+        ]);
+
+        expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
     });
 
     test("allows the same slot on a different day", async () => {
@@ -207,6 +277,27 @@ describe("PUT /api/readings/:id", () => {
         const { rows } = await pool.query("SELECT glucose_value FROM readings WHERE id = $1", [reading.id]);
         expect(rows[0].glucose_value).toBe(100);
     });
+});
+
+describe("reading ids in the URL", () => {
+    test.each(["abc", "1.5", "-1", "99999999999"])(
+        "PUT and DELETE answer 404, not 500, for the id '%s'",
+        async (id) => {
+            const { token } = await createUser();
+
+            const put = await request(app)
+                .put(`/api/readings/${id}`)
+                .set(authHeader(token))
+                .send({ reading_date: DAY, time_slot: "morning", glucose_value: 100 });
+
+            const del = await request(app)
+                .delete(`/api/readings/${id}`)
+                .set(authHeader(token));
+
+            expect(put.status).toBe(404);
+            expect(del.status).toBe(404);
+        }
+    );
 });
 
 describe("DELETE /api/readings/:id", () => {

@@ -1,86 +1,33 @@
-
 const pool = require("../config/db");
+const {
+    duplicateSlotMessage,
+    validateReadingInput,
+    isValidReadingId
+} = require("../utils/readingRules");
 
-// Allowed reading slots
-const VALID_SLOTS = [
-    "morning",
-    "after_breakfast",
-    "after_lunch",
-    "after_dinner"
-];
+const MAX_READINGS_PER_DAY = 4;
+const UNIQUE_VIOLATION = "23505";
 
-// Validate date format and ensure it is not in the future
-const isValidDate = (date) => {
-    if (typeof date !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        return false;
-    }
+const serverError = (res) =>
+    res.status(500).json({ message: "Internal server error." });
 
-    const parsed = new Date(`${date}T00:00:00`);
-
-    if (
-        Number.isNaN(parsed.getTime()) ||
-        parsed.getFullYear() !== Number(date.slice(0, 4)) ||
-        parsed.getMonth() + 1 !== Number(date.slice(5, 7)) ||
-        parsed.getDate() !== Number(date.slice(8, 10))
-    ) {
-        return false;
-    }
-
-    const today = new Date();
-    const todayString = [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, "0"),
-        String(today.getDate()).padStart(2, "0")
-    ].join("-");
-
-    return date <= todayString;
-};
+const notFound = (res) =>
+    res.status(404).json({ message: "Reading not found." });
 
 
 // ADD READING
 const addReading = async (req, res) => {
+    const userId = req.user.userId;
+
+    const { error, values } = validateReadingInput(req.body);
+
+    if (error) {
+        return res.status(400).json({ message: error });
+    }
+
+    const { reading_date, time_slot, glucose_value } = values;
+
     try {
-        const { reading_date, time_slot, glucose_value } = req.body;
-
-        const userId = req.user.userId;
-
-        // Required value
-        if (
-            glucose_value === undefined ||
-            glucose_value === null ||
-            glucose_value === ""
-        ) {
-            return res.status(400).json({
-                message: "Please enter a glucose value."
-            });
-        }
-
-        // Whole number between 40 and 600
-        if (
-            !Number.isInteger(Number(glucose_value)) ||
-            Number(glucose_value) < 40 ||
-            Number(glucose_value) > 600
-        ) {
-            return res.status(400).json({
-                message: "Value must be between 40 and 600 mg/dl."
-            });
-        }
-
-        // Validate date
-        if (!isValidDate(reading_date)) {
-            return res.status(400).json({
-                message: "Date cannot be in the future."
-            });
-        }
-
-        // Validate time slot
-        if (!VALID_SLOTS.includes(time_slot)) {
-            return res.status(400).json({
-                message: "Please select a valid time slot."
-            });
-        }
-
         // Check existing readings for this date
         const existing = await pool.query(
             `SELECT time_slot
@@ -90,27 +37,16 @@ const addReading = async (req, res) => {
         );
 
         // Check maximum four readings
-        if (existing.rows.length >= 4) {
+        if (existing.rows.length >= MAX_READINGS_PER_DAY) {
             return res.status(400).json({
                 message: "You can add only 4 readings per day."
             });
         }
 
         // Check duplicate time slot
-        const duplicate = existing.rows.find(
-            (reading) => reading.time_slot === time_slot
-        );
-
-        if (duplicate) {
-            const slotName = {
-                morning: "Morning",
-                after_breakfast: "After breakfast",
-                after_lunch: "After lunch",
-                after_dinner: "After dinner"
-            };
-
+        if (existing.rows.some((reading) => reading.time_slot === time_slot)) {
             return res.status(409).json({
-                message: `You already have an ${slotName[time_slot]} reading for this date.`
+                message: duplicateSlotMessage(time_slot)
             });
         }
 
@@ -120,7 +56,7 @@ const addReading = async (req, res) => {
              (user_id, reading_date, time_slot, glucose_value)
              VALUES ($1, $2, $3, $4)
              RETURNING *`,
-            [userId, reading_date, time_slot, Number(glucose_value)]
+            [userId, reading_date, time_slot, glucose_value]
         );
 
         return res.status(201).json({
@@ -128,17 +64,23 @@ const addReading = async (req, res) => {
             reading: result.rows[0]
         });
 
-    } catch (error) {
-        console.error("Add reading error:", error.message);
+    } catch (err) {
+        // Two identical requests at the same moment can both pass the check
+        // above; the database unique constraint stops the second one.
+        if (err.code === UNIQUE_VIOLATION) {
+            return res.status(409).json({
+                message: duplicateSlotMessage(time_slot)
+            });
+        }
 
-        return res.status(500).json({
-            message: "Internal server error."
-        });
+        console.error("Add reading error:", err.message);
+
+        return serverError(res);
     }
 };
 
-// GET ALL READINGS
 
+// GET ALL READINGS
 const getReadings = async (req, res) => {
     try {
         const userId = req.user.userId;
@@ -160,61 +102,32 @@ const getReadings = async (req, res) => {
             readings: result.rows
         });
 
-    } catch (error) {
-        console.error("Get readings error:", error.message);
+    } catch (err) {
+        console.error("Get readings error:", err.message);
 
-        return res.status(500).json({
-            message: "Internal server error."
-        });
+        return serverError(res);
     }
 };
 
 
-
-
-
 // UPDATE READING
 const updateReading = async (req, res) => {
+    const { id } = req.params;
+    const userId = req.user.userId;
+
+    if (!isValidReadingId(id)) {
+        return notFound(res);
+    }
+
+    const { error, values } = validateReadingInput(req.body);
+
+    if (error) {
+        return res.status(400).json({ message: error });
+    }
+
+    const { reading_date, time_slot, glucose_value } = values;
+
     try {
-        const { id } = req.params;
-
-        const { reading_date, time_slot, glucose_value } = req.body;
-
-        const userId = req.user.userId;
-
-        // Validate glucose value
-        if (
-            glucose_value === undefined ||
-            glucose_value === null ||
-            glucose_value === ""
-        ) {
-            return res.status(400).json({
-                message: "Please enter a glucose value."
-            });
-        }
-
-        if (
-            !Number.isInteger(Number(glucose_value)) ||
-            Number(glucose_value) < 40 ||
-            Number(glucose_value) > 600
-        ) {
-            return res.status(400).json({
-                message: "Value must be between 40 and 600 mg/dl."
-            });
-        }
-
-        if (!isValidDate(reading_date)) {
-            return res.status(400).json({
-                message: "Date cannot be in the future."
-            });
-        }
-
-        if (!VALID_SLOTS.includes(time_slot)) {
-            return res.status(400).json({
-                message: "Please select a valid time slot."
-            });
-        }
-
         // Check whether reading belongs to logged-in user
         const existing = await pool.query(
             `SELECT id FROM readings
@@ -223,9 +136,7 @@ const updateReading = async (req, res) => {
         );
 
         if (existing.rows.length === 0) {
-            return res.status(404).json({
-                message: "Reading not found."
-            });
+            return notFound(res);
         }
 
         // Update reading
@@ -236,7 +147,7 @@ const updateReading = async (req, res) => {
                  glucose_value = $3
              WHERE id = $4 AND user_id = $5
              RETURNING *`,
-            [reading_date, time_slot, Number(glucose_value), id, userId]
+            [reading_date, time_slot, glucose_value, id, userId]
         );
 
         return res.status(200).json({
@@ -244,28 +155,30 @@ const updateReading = async (req, res) => {
             reading: result.rows[0]
         });
 
-    } catch (error) {
-        console.error("Update reading error:", error.message);
-
-        if (error.code === "23505") {
+    } catch (err) {
+        if (err.code === UNIQUE_VIOLATION) {
             return res.status(409).json({
-                message: "A reading already exists for this time slot and date."
+                message: duplicateSlotMessage(time_slot)
             });
         }
 
-        return res.status(500).json({
-            message: "Internal server error."
-        });
+        console.error("Update reading error:", err.message);
+
+        return serverError(res);
     }
 };
 
 
 // DELETE READING
 const deleteReading = async (req, res) => {
-    try {
-        const { id } = req.params;
-        const userId = req.user.userId;
+    const { id } = req.params;
+    const userId = req.user.userId;
 
+    if (!isValidReadingId(id)) {
+        return notFound(res);
+    }
+
+    try {
         const result = await pool.query(
             `DELETE FROM readings
              WHERE id = $1 AND user_id = $2
@@ -274,21 +187,17 @@ const deleteReading = async (req, res) => {
         );
 
         if (result.rows.length === 0) {
-            return res.status(404).json({
-                message: "Reading not found."
-            });
+            return notFound(res);
         }
 
         return res.status(200).json({
             message: "Reading deleted successfully."
         });
 
-    } catch (error) {
-        console.error("Delete reading error:", error.message);
+    } catch (err) {
+        console.error("Delete reading error:", err.message);
 
-        return res.status(500).json({
-            message: "Internal server error."
-        });
+        return serverError(res);
     }
 };
 

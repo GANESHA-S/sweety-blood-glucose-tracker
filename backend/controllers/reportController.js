@@ -1,36 +1,9 @@
 
 const pool = require("../config/db");
+const { formatLocalDate, isRealDate, isFutureDate } = require("../utils/dates");
 
-// Validate date format and ensure it is not in the future
-const isValidDate = (date) => {
-    if (
-        typeof date !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(date)
-    ) {
-        return false;
-    }
-
-    const parsed = new Date(`${date}T00:00:00`);
-
-    if (
-        Number.isNaN(parsed.getTime()) ||
-        parsed.getFullYear() !== Number(date.slice(0, 4)) ||
-        parsed.getMonth() + 1 !== Number(date.slice(5, 7)) ||
-        parsed.getDate() !== Number(date.slice(8, 10))
-    ) {
-        return false;
-    }
-
-    const today = new Date();
-
-    const todayString = [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, "0"),
-        String(today.getDate()).padStart(2, "0")
-    ].join("-");
-
-    return date <= todayString;
-};
+// A report date must be a real calendar date that is not in the future
+const isValidDate = (date) => isRealDate(date) && !isFutureDate(date);
 
 
 // Calculate report statistics
@@ -207,16 +180,8 @@ const getMonthlyReport = async (req, res) => {
             0
         );
 
-        const formatDate = (value) => {
-            const year = value.getFullYear();
-            const month = String(value.getMonth() + 1).padStart(2, "0");
-            const day = String(value.getDate()).padStart(2, "0");
-
-            return `${year}-${month}-${day}`;
-        };
-
-        const startDate = formatDate(previousMonthStart);
-        const endDate = formatDate(previousMonthEnd);
+        const startDate = formatLocalDate(previousMonthStart);
+        const endDate = formatLocalDate(previousMonthEnd);
 
         const stats = await calculateStats(
             userId,
