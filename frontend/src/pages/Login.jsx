@@ -1,17 +1,23 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { loginUser } from "../services/authService";
 
 function Login() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
 
     const [formData, setFormData] = useState({
         email: "",
         password: "",
     });
 
-    const [error, setError] = useState("");
+    // The API client redirects here with ?expired=1 when the token has expired
+    const [error, setError] = useState(
+        searchParams.get("expired")
+            ? "Your session has expired. Please log in again."
+            : ""
+    );
     const [loading, setLoading] = useState(false);
 
     function handleChange(e) {

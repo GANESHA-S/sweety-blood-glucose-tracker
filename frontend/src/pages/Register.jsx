@@ -147,10 +147,11 @@ function Register() {
                                 id="register-password"
                                 type="password"
                                 name="password"
-                                placeholder="Create a password"
+                                placeholder="Create a password (at least 8 characters)"
                                 value={formData.password}
                                 onChange={handleChange}
                                 autoComplete="new-password"
+                                minLength={8}
                                 required
                             />
                         </div>
