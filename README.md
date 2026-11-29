@@ -17,6 +17,8 @@ Sweety is a small full-stack web app where a person with diabetes can record up 
   - **Previous month** – the whole month before the selected date's month
 - Friendly empty states when there is no data
 - Charts for each report (bonus), light/dark theme, responsive layout
+- Frontend tests with React Testing Library for the reading form (bonus)
+- Expired sessions send the user back to the login page with a message
 
 ## Screenshots
 
@@ -43,6 +45,7 @@ sweety-blood-glucose-tracker/
 │   ├── controllers/           auth, readings and report logic
 │   ├── middleware/            JWT authentication
 │   ├── routes/                API route definitions
+│   ├── utils/                 Shared date helpers and reading rules
 │   ├── database/
 │   │   ├── schema.sql         Tables, constraints and index
 │   │   └── seed.js            Demo user + sample readings
@@ -52,7 +55,10 @@ sweety-blood-glucose-tracker/
     └── src/
         ├── pages/             Login, Register, Dashboard, AddReading, ReadingHistory, Reports
         ├── components/        Layout, Sidebar, BottomNavigation, ProtectedRoute, ThemeToggle
-        └── services/          API calls (axios / fetch)
+        ├── constants/         Time slot names and labels
+        ├── services/          API client (axios) and API calls
+        ├── utils/             Small helpers (today's date)
+        └── test/              Test setup (React Testing Library)
 ```
 
 ## Prerequisites
@@ -142,9 +148,13 @@ cd frontend
 npm run dev
 ```
 
-Open http://localhost:5173 and log in with the demo user, or create a new account. The client talks to the API at `http://localhost:5000/api`.
+Open http://localhost:5173 and log in with the demo user, or create a new account.
+
+The client talks to the API at `http://localhost:5000/api` by default. If your API runs somewhere else, copy `frontend/.env.example` to `frontend/.env` and change `VITE_API_URL`.
 
 ## Running the tests
+
+### Backend
 
 The backend has integration tests (Jest + Supertest) that run against a real PostgreSQL database.
 
@@ -156,6 +166,17 @@ npm test
 - PostgreSQL must be running and `backend/.env` must contain valid DB credentials.
 - Tests use a **separate database called `sweety_test`**. It is created automatically (your PostgreSQL user needs permission to create databases) and your real data is never touched. Use `TEST_DB_NAME` to choose a different name; the name must contain the word "test".
 - Tests cover registration and login, password hashing, every validation rule, the one-reading-per-slot and four-per-day limits, edit and delete, user isolation (users cannot read or change each other's data) and the date ranges and maths of all three reports.
+
+### Frontend
+
+The reading form and the API client are tested with Vitest and React Testing Library. No database or running server is needed.
+
+```bash
+cd frontend
+npm test
+```
+
+They check the four time slots, today's date as the maximum, what is sent to the API, that the server's error messages are shown, and that an expired session returns the user to the login page.
 
 Frontend lint: `cd frontend && npm run lint`
 
@@ -198,19 +219,20 @@ Enforced by the API (and again by database constraints), and shown as error mess
 - The "Previous month" report is the full calendar month before the month of the selected date (e.g. selected 15 Oct → 1–30 Sep). If January is selected, it covers December of the previous year.
 - Month-to-date and previous-month reports also return a per-day breakdown, which is what the trend charts use.
 - Editing a reading may change its date and slot, but it must still follow every rule above (for example, it cannot be moved into a slot that is already taken).
-- Emails are trimmed and compared case-insensitively. Registering does not log the user in automatically; they log in afterwards.
-- Login tokens last 1 day and are kept in the browser's `localStorage`.
+- Emails are trimmed, must look like an email address, and are compared case-insensitively. Passwords must be 8–72 characters (bcrypt ignores anything after 72 bytes). Registering does not log the user in automatically; they log in afterwards.
+- Login tokens last 1 day and are kept in the browser's `localStorage`. If the API answers 401 (token missing, invalid or expired), the client clears the token and returns to the login page.
+- The first slot is called "Morning (fasting)" in the UI, as in the brief.
 - Reports are always calculated only from the logged-in user's own readings.
 
 ### What I would improve with more time
 
 - Add pagination to `GET /api/readings` (`?page=1&limit=20`); it currently returns everything.
-- Add frontend tests with React Testing Library for the reading form.
 - Add `docker-compose.yml` to start PostgreSQL and the app with one command.
-- Use a validation library (such as `express-validator` or `zod`) and a shared error-handling middleware instead of repeating checks in controllers.
-- Add rate limiting on login and register, and stricter password rules.
+- Use a validation library (such as `express-validator` or `zod`) and a shared error-handling middleware instead of hand-written checks in the controllers.
+- Add rate limiting on login and register, and stronger password rules (for example, checking against lists of common passwords).
 - Store the token in an `httpOnly` cookie (or use refresh tokens) instead of `localStorage`.
 - Let each user choose a timezone, so "today" is correct for them rather than for the server.
 - Use a migration tool (for example `node-pg-migrate`) instead of a single `schema.sql` file.
 - Split the frontend bundle by route to reduce its size.
+- Add frontend tests for the other pages (history, reports) and an end-to-end test that runs the whole flow in a browser.
 - Extra features from the brief, such as caching reports in Redis, a BullMQ reminder job, and a doctor role.
